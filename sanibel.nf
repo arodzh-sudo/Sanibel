@@ -73,13 +73,23 @@ workflow {
         checkIfExists: false
     )
     .map { id, files ->
-        def clean_id = id.replaceAll(/_S\d+_L\d+$/, '')
+        def illumina = files[0].name ==~ /.*_R[12]_\d+\.fastq\.gz/
+        def clean_id = illumina ? id.replaceAll(/_S\d+(_L\d+)?$/, '') : id
         def meta = [ id: clean_id, single_end: false ]
         [ meta, files ]
     }
+    .toList()
+    .flatMap { pairs ->
+        def dups = pairs.groupBy { pair -> pair[0].id }.findAll { _id, group -> group.size() > 1 }
+        if ( dups )
+            error "Duplicate sample IDs in ${params.input}, rename or merge these files: " +
+                  dups.collect { id, group -> "${id} (${group.collect { pair -> pair[1].collect { f -> f.name } }.flatten().join(', ')})" }.join('; ')
+        pairs
+    }
     .ifEmpty { error "No FASTQ pairs found in ${params.input}" }
 
-    ch_mlst_schemes = channel.value(file("${projectDir}/assets/mlst_schemes.tsv", checkIfExists: true))
+    ch_mlst_schemes        = channel.value(file("${projectDir}/assets/mlst_schemes.tsv", checkIfExists: true))
+    ch_amrfinder_organisms = channel.value(file("${projectDir}/assets/amrfinder_organisms.tsv", checkIfExists: true))
 
     kleborate_presets = file("${projectDir}/assets/kleborate_presets.tsv", checkIfExists: true)
         .readLines()
@@ -136,8 +146,6 @@ workflow {
 
     // Read metrics
     ch_readssum = readssum(ch_clean_enriched)
-
-    ch_amrfinder = amrfinder(ch_assembly_enriched)
 
     // Kraken output with enriched meta
     ch_kraken_enriched = rebind(ch_kraken.out, ch_meta_by_id)
@@ -219,6 +227,7 @@ workflow {
     // Annotation and MLST
     ch_prokka     = prokka(ch_assembly_typed)
     ch_mlst       = mlst(ch_assembly_typed, ch_mlst_schemes)
+    ch_amrfinder  = amrfinder(ch_assembly_typed, ch_amrfinder_organisms)
 
     // PMGA
     ch_pmga = pmga(
@@ -265,12 +274,17 @@ workflow {
         ch_skani.result.map         { _meta, f -> f }.collect().ifEmpty([]),
         ch_resolved.resolved.map    { _meta, f -> f }.collect().ifEmpty([]),
         ch_blast_16s.result.map     { _meta, f -> f }.collect().ifEmpty([]),
-        ch_amrfinder.out.map        { _meta, f -> f }.collect().ifEmpty([])
+        ch_amrfinder.out.map        { _meta, f, org -> [ f, org ] }.collect().ifEmpty([])
     )
 
     // Run-level interactive MultiQC across all samples
     multiqc_global(
         channel.value(workflow.manifest.version),
+        channel.value(file(params.kraken_db).name),
+        ch_16s_db.map { db ->
+            def v = db.resolve('VERSION')
+            v.exists() ? "downloaded ${v.readLines()[0]}" : 'not recorded, delete the 16S DB directory to refresh'
+        },
         channel.value(file("${projectDir}/assets/multiqc_config.yaml",         checkIfExists: true)),
         channel.value(file("${projectDir}/assets/sanibel_pipeline_logo_v2.png", checkIfExists: true)),
         channel.value(file("${projectDir}/assets/sanibel_report.css",           checkIfExists: true)),
@@ -283,19 +297,16 @@ workflow {
     )
 
     ch_summary.summary
-        .map    { rpt ->
-            def rows = rpt.readLines('UTF-16').drop(1)
-            [ rows.size(), rows.count { row -> row.split('\t')[3] == 'FAIL: no assembly' } ]
-        }
-        .combine(ch_reads.count())
-        .subscribe { reported, unassembled, submitted ->
-            log.info "samples submitted: ${submitted}, reported: ${reported}, " +
-                     "run record: ${params.output}/pipeline_info/"
-            if ( submitted > reported )
-                log.warn "${submitted - reported} sample(s) did not reach sum_report.txt, " +
-                         "see pipeline_info/trace.txt for IGNORED tasks"
+        .subscribe { rpt ->
+            def rows        = rpt.readLines('UTF-16').drop(1).collect { row -> row.split('\t') }
+            def unassembled = rows.count { f -> f[3] == 'FAIL: no assembly' }
+            def no_species  = rows.count { f -> f[1] == 'No data' && f[3] != 'FAIL: no assembly' }
+            log.info "samples reported: ${rows.size()}, run record: ${params.output}/pipeline_info/"
             if ( unassembled )
                 log.warn "${unassembled} sample(s) did not assemble, reported as FAIL: no assembly, " +
                          "see pipeline_info/trace.txt"
+            if ( no_species )
+                log.warn "${no_species} assembled sample(s) have no species ID (species_id_qc No data), " +
+                         "see pipeline_info/trace.txt for IGNORED tasks"
         }
 }

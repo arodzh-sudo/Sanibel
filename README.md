@@ -96,7 +96,7 @@ For non-Florida BPHL users, a Kraken2 database must be downloaded before running
 
 ### How to Run
 
-Place input FASTQ files in the directory specified by `params.input`. Both Illumina native (`SAMPLE_S1_L001_R1_001.fastq.gz`) and simplified (`SAMPLE_1.fastq.gz`) naming conventions are supported.
+Place input FASTQ files in the directory specified by `params.input`. Both Illumina native (`SAMPLE_S1_L001_R1_001.fastq.gz`) and simplified (`SAMPLE_1.fastq.gz`) naming conventions are supported. Each sample needs exactly one pair of files: merge multi-lane runs first, because two pairs that resolve to the same sample ID stop the run with an error.
 
 ### 🐊 HiPerGator Usage
 ```bash
@@ -162,7 +162,7 @@ All results are written to `params.output/<sample_id>/`. Two summary files are w
 | File | Samples | Cols | Key fields |
 |------|---------|------|------------|
 | `sum_report.txt` | All | 29 | ID · species-ID QC · contamination flag · assembly QC · skani species/ANI/reference · Mash · Kraken2 · 16S top hit · serotype · MLST scheme/ST · QC metrics (reads, coverage, assembly stats, GC, CDS) |
-| `amr_report.txt` | All | 5 | ID · carbapenemase family · matched target genes · AMR genes · AMR subclasses |
+| `amr_report.txt` | All | 5 | ID · carbapenemase target genes · AMR genes · point mutations · AMR subclasses |
 
 Report values use a fixed vocabulary. A value is never blank, and only one of these means the answer is negative:
 
@@ -171,7 +171,11 @@ Report values use a fixed vocabulary. A value is never blank, and only one of th
 | `No data` | the tool did not run, or its output was missing or unreadable, is not a negative result |
 | `Not detected` | the tool ran and the locus is absent from the assembly |
 
+`contamination_flag` states why a sample was not checked: `No full-length 16S assembled` (no contig carries a 16S of 1400 bp or more at 99% identity or more) or `Species not confirmed` (`species_id_qc` is `NO ID` or `No data`, so there is no genus to compare against). See [docs/species-id.md](docs/species-id.md#contamination-flag).
+
 `params.output/pipeline_info/` holds the Nextflow run record: `trace.txt`, `execution_report.html` and `timeline.html`.
+
+The NCBI 16S rRNA BLAST database is downloaded once into `params.blast16s_db_dir` (default `db/16s_blastdb` under the launch directory) and reused by every later run. Its download date appears in the Software Versions table of `sanibel_report.html`. To refresh it, delete that directory before the next run.
 
 ### 🤝 Contributing
 We welcome contributions to make Sanibel better! Feel free to open issues or submit pull requests to suggest any additional features or enhancements!

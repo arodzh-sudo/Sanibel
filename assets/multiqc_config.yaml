@@ -130,7 +130,8 @@ table_cond_formatting_rules:
       - s_eq: "None"
     warn:
       - s_contains: "Possible contamination"
-      - s_eq: "Not screened"
+      - s_eq: "No full-length 16S assembled"
+      - s_eq: "Species not confirmed"
       - s_eq: "No data"
 
   assembly_qc:
@@ -141,14 +142,10 @@ table_cond_formatting_rules:
     fail:
       - s_contains: "FAIL"
 
-  carbapenemase_family:
+  carbapenemase_target:
     pass:
       - s_eq: "None"
     warn:
       - s_eq: "No data"
     fail:
-      - s_contains: "VIM"
-      - s_contains: "KPC"
-      - s_contains: "IMP"
-      - s_contains: "OXA-48"
-      - s_contains: "NDM"
+      - s_contains: "bla"

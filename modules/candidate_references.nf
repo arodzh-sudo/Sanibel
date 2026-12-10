@@ -54,8 +54,7 @@ process candidate_references {
         else
             echo "candidate_references: datasets summary failed for \${species}" >&2
             cat "sum_\${safe_name}.err" >&2
-            echo "\${species}" >> ncbi_failures.txt
-            return 0
+            acc_list=""
         fi
 
         if [ "\${accession}" != "NA" ] && [ -n "\${accession}" ]; then
@@ -72,7 +71,6 @@ process candidate_references {
             else
                 echo "candidate_references: datasets download failed for \${species}" >&2
                 cat "dl_\${safe_name}.err" >&2
-                echo "\${species}" >> ncbi_failures.txt
             fi
             rm -rf "\${workdir}.zip" "\${workdir}_dir" 2>/dev/null || true
         fi
@@ -90,10 +88,12 @@ process candidate_references {
             else
                 echo "candidate_references: reference fallback failed for \${species}" >&2
                 cat "ref_\${safe_name}.err" >&2
-                echo "\${species}" >> ncbi_failures.txt
             fi
             rm -rf "\${refwork}.zip" "\${refwork}_dir" 2>/dev/null || true
         fi
+
+        ls "\${REF_DIR}/\${safe_name}__"*.fna >/dev/null 2>&1 \\
+            || echo "\${species}" >> ncbi_failures.txt
     }
     export -f download_candidate
 
@@ -106,7 +106,7 @@ process candidate_references {
 
     if [ -s ncbi_failures.txt ]; then
         sort -u ncbi_failures.txt > failed_candidates.txt
-        echo "candidate_references: NCBI lookups failed for: \$(tr '\\n' ' ' < failed_candidates.txt)" >&2
+        echo "candidate_references: no genomes downloaded for: \$(tr '\\n' ' ' < failed_candidates.txt)" >&2
         tail -n +2 ${candidate_pool} | head -3 | cut -f1 > top_candidates.txt
         if grep -qxF -f top_candidates.txt failed_candidates.txt; then
             echo "candidate_references: a top-ranked candidate failed, failing the task so it retries" >&2

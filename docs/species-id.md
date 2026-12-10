@@ -27,9 +27,9 @@ assembly:
 | 16S rRNA BLAST | `blast_16s` | Top 16S hits against the NCBI rRNA 16S DB (genus, %identity) |
 
 A 16S hit only counts toward ID once it clears
-[**400 bp and 98.7% identity**](../bin/sanibel_taxonomy.py#L12-L13), and 16S reports a genus,
-never a species. [`blast16s_top_hit`](../bin/sanibel_taxonomy.py#L191-L210) ranks hits of at
-least [**1400 bp**](../bin/sanibel_taxonomy.py#L15) above any shorter hit, then by identity,
+[**400 bp and 98.7% identity**](../bin/sanibel_taxonomy.py#L16-L17), and 16S reports a genus,
+never a species. [`blast16s_top_hit`](../bin/sanibel_taxonomy.py#L203-L218) ranks hits of at
+least [**1400 bp**](../bin/sanibel_taxonomy.py#L19) above any shorter hit, then by identity,
 then bitscore. When hits tied at the top name more than one genus, all of them are reported,
 for example `Escherichia/Shigella sp.` The same value fills the `blast16s:` evidence in
 `candidate_species.txt` and the `blast_16s_tophit` column in `sum_report.txt`: `Not detected`
@@ -41,18 +41,24 @@ when no hit qualifies, `No data` when the BLAST output is missing.
 [script](../bin/build_candidate_pool.py)) merges the three nominations into a ranked list
 rather than a single winner:
 
-- Each tool's [top 3](../bin/build_candidate_pool.py#L30) is seeded into the pool whether
+- Each tool's [top 3](../bin/build_candidate_pool.py#L31) is seeded into the pool whether
   or not the others agree (Mash by distance, Kraken2 by reads, 16S by the top-hit ranking).
   16S nominates the species named on each qualifying hit; skani decides whether it is right.
 - Remaining slots fill by number of supporting tools (desc), then Mash distance (asc),
   then 16S %identity (desc).
-- The pool is capped at [**15**](../bin/build_candidate_pool.py#L31) candidates.
+- The pool is capped at [**15**](../bin/build_candidate_pool.py#L32) candidates.
+- When the capped pool holds *E. coli* or any *Shigella*, the missing members of that complex
+  (*E. coli*, *S. sonnei*, *S. flexneri*, *S. boydii*, *S. dysenteriae*) are added past the cap
+  with the tool label `ec_shigella`, so skani always has a genome for the species ShigaTyper
+  names (see below).
+- A name with no species epithet (`Genus sp.`, or a Mash reference with only a genus) never
+  enters the pool, because NCBI cannot resolve it to a taxon.
 
 Seeding each tool's top hits regardless of corroboration is deliberate. An uncorroborated
 Mash hit is still a genome worth testing and dropping it would keep skani from ever
 evaluating the closest reference.
 
-[Kraken2 candidates](../bin/build_candidate_pool.py#L26-L28) are kept when they clear an
+[Kraken2 candidates](../bin/build_candidate_pool.py#L27-L29) are kept when they clear an
 adaptive threshold (the larger of 15% of the top species or 5%) with at least 10 reads,
 plus one "foreign" top hit for each genus not already represented. That foreign hit is one way how
 a possible contaminant reaches the pool.
@@ -63,8 +69,11 @@ a possible contaminant reaches the pool.
 [**5 RefSeq genomes per candidate**](../modules/candidate_references.nf#L14) with NCBI
 `datasets` and then adds the Mash sketch representative when one is known, so a candidate
 yields six genomes if that representative was not already among the five. Genomes land
-in a per-sample directory as `species__accession.fna`. The process fails only when it pulls
-zero genomes across every candidate. The genomes are not published, only a manifest of what
+in a per-sample directory as `species__accession.fna`. When the taxon lookup fails, the Mash
+representative and the NCBI reference genome are still tried. The task fails, and is retried
+twice, when no genome downloads for one of the top 3 candidates or for any candidate at all.
+After the last retry the sample is skipped: skani does not run, `meta.species` is `Unknown`
+and `species_id_qc` reads `No data`. The genomes are not published, only a manifest of what
 skani saw.
 
 ## Confirming by ANI
@@ -78,7 +87,7 @@ surviving reference filename becomes `{id}_skani_species.txt`.
 This is the identification for every genus except *Escherichia* and *Shigella*, which get
 one more step below. Everything downstream keys on it.
 
-Back in [`sanibel.nf`](../sanibel.nf#L210-L216), the confirmed species is joined onto each
+Back in [`sanibel.nf`](../sanibel.nf#L192-L198), the confirmed species is joined onto each
 sample's metadata (`ch_meta_prov`), defaulting to `Unknown` when skani returned nothing:
 
 ```groovy
@@ -98,7 +107,7 @@ pool rather than which organism the sample is. A sample can top out on *S. sonne
 hundredths of a point over *E. coli* and still be *E. coli*.
 
 So skani's call is provisional for this complex only. `inComplex` in
-[`sanibel.nf`](../sanibel.nf#L59-L61) selects it, `species == Escherichia_coli` or
+[`sanibel.nf`](../sanibel.nf#L54-L56) selects it, `species == Escherichia_coli` or
 `genus == Shigella`. *E. fergusonii*, *E. albertii* and *E. marmotae* sit near 91-92% ANI
 and stay out. Both `shigatyper` and `serotypefinder` then run on every selected sample,
 and [`resolve_ec_shigella`](../modules/resolve_ec_shigella.nf) reads the ShigaTyper
@@ -117,11 +126,12 @@ shared with *E. coli*, so it returns an O:H call either way. Its result fills th
 *Shigella* branch.
 
 With the genus fixed, [`resolve_ec_shigella.py`](../bin/resolve_ec_shigella.py) re-reads
-the skani TSV under the same 95 ANI / 50 aligned fraction gate and takes the highest-ANI
-row whose species matches ShigaTyper's named species, or failing that the highest-ANI row
-in the resolved genus. Nothing changes when neither exists, or when the row it picks is
-already skani's top hit. That species name is what reaches `meta.species`, and
-[`apply_resolved_species`](../bin/summary_report.py) re-points `skani_species`, `skani_ani`,
+the skani TSV under the same 95 ANI / 50 aligned fraction gate. When ShigaTyper names a
+species, it takes the highest-ANI row of that species; when it names only the genus, the
+highest-ANI row in that genus. If no such row passes, the sample stays unresolved: it keeps
+skani's top hit and `species_id_qc` reads `REVIEW (E. coli/Shigella unresolved)`. The
+resolved species name is what reaches `meta.species`, and
+[`skani_fields`](../bin/summary_report.py) re-points `skani_species`, `skani_ani`,
 `skani_align_fraction` and `skani_reference` at the same row, so all four describe one
 reference. The contamination anchor follows the resolved genus.
 
@@ -132,13 +142,13 @@ Two gates use the same 95 / 50 numbers and they do not behave identically:
 - [`skani.nf`](../modules/skani.nf#L24) applies a hard cut. Below 95% ANI or 50% aligned
   fraction the species file is empty, `meta.species` becomes `Unknown` and species-specific
   typing is skipped.
-- [`compute_id_qc`](../bin/summary_report.py#L242-L256) adds a review band when it labels
+- [`compute_id_qc`](../bin/summary_report.py#L198-L212) adds a review band when it labels
   `species_id_qc`: `PASS` at 95% ANI or better, `REVIEW (borderline ANI)` from 94 up to 95,
-  and `NO ID` below that or whenever aligned fraction is under 50.
+  `NO ID (ANI < 95%)` below that, and `NO ID (align fraction < 50%)` whenever aligned fraction
+  is under 50, which is checked first.
 
 So a sample at 94.5% ANI reads `REVIEW (borderline ANI)` in the summary but still gets no
-typing, because skani already declined to name it. Note also that the `NO ID` label always
-names ANI even when aligned fraction is the criterion that failed.
+typing, because skani already declined to name it.
 
 For these samples the 2-of-3 vote is the record to review. `aggregate_species_id`
 ([module](../modules/aggregate_species_id.nf),
@@ -151,7 +161,7 @@ genus  species  confidence  evidence
 
 - Genus is the majority genus across the three tools, with 16S voting its first-ranked
   genus. Species is the majority species among Mash and Kraken2 when they agreed on that genus.
-- [Confidence](../bin/aggregate_species_id.py#L76-L83) is `high` when all three agree,
+- [Confidence](../bin/aggregate_species_id.py#L73-L83) is `high` when all three agree,
   `medium` when two agree, `low` otherwise. Mash and Kraken2 agree by matching genus and
   species; 16S agrees when the winning genus is among its top genera. A `low` result is
   reported as `Inconclusive`.
@@ -164,12 +174,18 @@ summary report and drives no downstream module.
 
 Contamination is reported once, in `sum_report.txt` and is computed by
 [`summary_report`](../bin/summary_report.py), not by the vote.
-[`detect_contamination`](../bin/sanibel_taxonomy.py#L147-L188) keeps the best 16S hit per
-contig, each clearing [**99% identity over 1400 bp**](../bin/sanibel_taxonomy.py#L8-L9), then
-flags the sample when two of those contigs carry different genera whose subject ranges
-overlap. Genus pairs registered as synonyms are suppressed. The genus reported as the
-contaminant is the one in that overlapping pair that is not the skani-confirmed genus, so
-two high-identity genera sitting on non-overlapping regions do not raise a flag.
+[`detect_contamination`](../bin/sanibel_taxonomy.py#L190-L196) keeps the best 16S hit per
+contig, each clearing [**99% identity over 1400 bp**](../bin/sanibel_taxonomy.py#L12-L13), and
+flags the sample when any of those contigs carries a genus other than the skani-confirmed
+genus. Genus pairs registered as synonyms are suppressed.
+
+| `contamination_flag` | Meaning |
+| -------------------- | ------- |
+| `None` | full-length 16S checked, no foreign genus |
+| `Possible contamination: <genus> detected on contig <id>` | a full-length 16S of a foreign genus; fails `assembly_qc` |
+| `No full-length 16S assembled` | no contig carries a qualifying 16S hit, so there is nothing to compare |
+| `Species not confirmed` | `species_id_qc` is neither `PASS` nor `REVIEW`, so there is no genus to compare against |
+| `No data` | the 16S BLAST output is missing |
 
 ## Data flow
 

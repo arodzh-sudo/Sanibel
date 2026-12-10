@@ -86,15 +86,10 @@ def are_synonymous(genus_a, genus_b):
     return frozenset({genus_a.lower(), genus_b.lower()}) in SYNONYMOUS_PAIRS
 
 
-def ranges_overlap(s1, e1, s2, e2):
-    lo1, hi1 = min(s1, e1), max(s1, e1)
-    lo2, hi2 = min(s2, e2), max(s2, e2)
-    return lo1 <= hi2 and lo2 <= hi1
-
 
 # Parsed 16S BLAST hit
 BlastHit = namedtuple(
-    'BlastHit', 'qseqid pident length sstart send bitscore stitle genus species'
+    'BlastHit', 'qseqid pident length bitscore stitle genus species'
 )
 
 
@@ -114,8 +109,6 @@ def iter_blast16s_rows(path):
             try:
                 pident   = float(parts[2])
                 length   = int(parts[3])
-                sstart   = int(parts[8])
-                send     = int(parts[9])
                 bitscore = float(parts[11])
             except (ValueError, IndexError):
                 continue
@@ -123,7 +116,7 @@ def iter_blast16s_rows(path):
             words   = stitle.split()
             genus   = words[0] if words else None
             species = words[1] if len(words) > 1 else None
-            yield BlastHit(parts[0], pident, length, sstart, send, bitscore,
+            yield BlastHit(parts[0], pident, length, bitscore,
                            stitle, genus, species)
 
 
@@ -185,40 +178,21 @@ def extract_contam_candidates(blast16s_tsv_path):
             continue
         if not hit.genus:
             continue
-        rows.append((hit.pident, hit.length, hit.bitscore, hit.genus,
-                     hit.qseqid, hit.sstart, hit.send))
+        rows.append((hit.pident, hit.length, hit.bitscore, hit.genus, hit.qseqid))
 
     rows.sort(key=lambda r: (-r[0], abs(r[1] - 1500), -r[2]))
     candidates = {}
-    for _pi, _ln, _bs, genus, qseqid, sstart, send in rows:
-        if qseqid not in candidates:
-            candidates[qseqid] = (genus, sstart, send)
+    for _pi, _ln, _bs, genus, qseqid in rows:
+        candidates.setdefault(qseqid, genus)
     return candidates
 
 
-def detect_contamination(contam_candidates, self_genus, suppress_synonymous=True):
-    if not self_genus:
-        return 'Not screened'
-    if len(contam_candidates) < 2:
-        return 'None'
-
-    def is_foreign(genus):
-        if genus.lower() == self_genus.lower():
-            return False
-        if suppress_synonymous and are_synonymous(genus, self_genus):
-            return False
-        return True
-
-    contigs = list(contam_candidates.items())
-    for i in range(len(contigs)):
-        qid_a, (genus_a, s_a, e_a) = contigs[i]
-        for j in range(i + 1, len(contigs)):
-            qid_b, (genus_b, s_b, e_b) = contigs[j]
-            if ranges_overlap(s_a, e_a, s_b, e_b):
-                if is_foreign(genus_a):
-                    return f"Possible contamination: {genus_a} detected on contig {qid_a}"
-                if is_foreign(genus_b):
-                    return f"Possible contamination: {genus_b} detected on contig {qid_b}"
+def detect_contamination(contam_candidates, self_genus):
+    if not contam_candidates:
+        return 'No full-length 16S assembled'
+    for qseqid, genus in contam_candidates.items():
+        if genus.lower() != self_genus.lower() and not are_synonymous(genus, self_genus):
+            return f"Possible contamination: {genus} detected on contig {qseqid}"
     return 'None'
 
 

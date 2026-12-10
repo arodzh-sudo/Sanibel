@@ -78,6 +78,8 @@ def parse_mlst(filepath):
             if len(out) >= 3:
                 scheme = out[1]
                 st     = out[2]
+                if scheme == 'not_run':
+                    return {'scheme': NO_DATA, 'st': NO_DATA}
                 if scheme in ('-', '') :
                     scheme = NOT_FOUND
                 if st in ('-', ''):
@@ -138,24 +140,24 @@ def parse_blast16s_result(filepath):
     return {'pident': f"{pident:.3f}", 'tophit': format_16s(genera)}
 
 
-AMR_TARGETS = [
-    ('VIM',    r'blaVIM(-\d+\w*)?'),
-    ('KPC',    r'blaKPC(-\d+\w*)?'),
-    ('IMP',    r'blaIMP(-\d+\w*)?'),
-    ('OXA-48', r'blaOXA-48'),
-    ('NDM',    r'blaNDM(-\d+\w*)?'),
+OXA48_CARBAPENEMASES = [
+    48, 54, 162, 181, 199, 204, 232, 244, 245, 252, 370, 416, 436, 438, 439, 484, 505,
+    514, 515, 517, 519, 535, 538, 547, 788, 894, 1038, 1039, 1205, 1207,
+]
+
+CARBAPENEMASE_TARGETS = [
+    r'blaVIM(-\d+\w*)?',
+    r'blaKPC(-\d+\w*)?',
+    r'blaIMP(-\d+\w*)?',
+    r'blaOXA-48_fam',
+    r'blaOXA-(' + '|'.join(str(n) for n in OXA48_CARBAPENEMASES) + ')',
+    r'blaNDM(-\d+\w*)?',
 ]
 
 
-def amr_target_genes(genes):
-    hits = [g for _, pattern in AMR_TARGETS
+def carbapenemase_target_genes(genes):
+    hits = [g for pattern in CARBAPENEMASE_TARGETS
             for g in genes if re.fullmatch(pattern, g, re.IGNORECASE)]
-    return ', '.join(hits) or 'None'
-
-
-def carbapenemase_family(genes):
-    hits = [label for label, pattern in AMR_TARGETS
-            if any(re.fullmatch(pattern, g, re.IGNORECASE) for g in genes)]
     return ', '.join(hits) or 'None'
 
 
@@ -167,10 +169,10 @@ def _amr_field(row, *names):
     return ''
 
 
-def parse_amrfinder(filepath):
+def parse_amrfinder(filepath, organism_path):
     if not os.path.isfile(filepath):
         return None
-    genes, subclasses = set(), set()
+    genes, mutations, subclasses = set(), set(), set()
     with open(filepath, newline='') as f:
         for row in csv.DictReader(f, delimiter='\t'):
             if _amr_field(row, 'Type', 'Element type').upper() != 'AMR':
@@ -180,10 +182,13 @@ def parse_amrfinder(filepath):
             symbol = _amr_field(row, 'Element symbol', 'Gene symbol')
             sub    = _amr_field(row, 'Subclass')
             if symbol:
-                genes.add(symbol)
+                is_point = _amr_field(row, 'Subtype', 'Element subtype').upper().startswith('POINT')
+                (mutations if is_point else genes).add(symbol)
             if sub and sub != 'NA':
                 subclasses.add(sub)
-    return {'genes': sorted(genes), 'subclasses': sorted(subclasses)}
+    screened = bool(_read_text(organism_path))
+    return {'genes': sorted(genes), 'subclasses': sorted(subclasses),
+            'mutations': sorted(mutations) if screened else None}
 
 
 # QC verdicts
@@ -380,42 +385,16 @@ def _parse_kaptive_txt(filepath):
     return '', ''
 
 
-def get_acinetobacter_serotype(sample_id):
-    k_txt  = f'{sample_id}_ab_k.txt'
-    oc_txt = f'{sample_id}_ab_oc.txt'
-    if not os.path.isfile(k_txt) and not os.path.isfile(oc_txt):
+def get_kaptive_serotype(sample_id, variant, o_suffix):
+    paths = [f'{sample_id}_{variant}_k.txt', f'{sample_id}_{variant}_{o_suffix}.txt']
+    if not any(os.path.isfile(p) for p in paths):
         return None
-    try:
-        k_locus,  k_type  = _parse_kaptive_txt(k_txt)  if os.path.isfile(k_txt)  else ('', '')
-        oc_locus, oc_type = _parse_kaptive_txt(oc_txt) if os.path.isfile(oc_txt) else ('', '')
-        parts = []
-        if k_locus or k_type:
-            parts.append(f"{k_locus}({k_type})" if k_locus and k_type else k_locus or k_type)
-        if oc_locus or oc_type:
-            parts.append(f"{oc_locus}({oc_type})" if oc_locus and oc_type else oc_locus or oc_type)
-        return '/'.join(parts) if parts else NOT_FOUND
-    except Exception as e:
-        print(f"Warning: Could not parse Kaptive output for {sample_id}: {e}", file=sys.stderr)
-        return None
-
-
-def get_vibrio_serotype(sample_id):
-    k_txt = f'{sample_id}_vp_k.txt'
-    o_txt = f'{sample_id}_vp_o.txt'
-    if not os.path.isfile(k_txt) and not os.path.isfile(o_txt):
-        return None
-    try:
-        k_locus, k_type = _parse_kaptive_txt(k_txt) if os.path.isfile(k_txt) else ('', '')
-        o_locus, o_type = _parse_kaptive_txt(o_txt) if os.path.isfile(o_txt) else ('', '')
-        parts = []
-        if k_locus or k_type:
-            parts.append(f"{k_locus}({k_type})" if k_locus and k_type else k_locus or k_type)
-        if o_locus or o_type:
-            parts.append(f"{o_locus}({o_type})" if o_locus and o_type else o_locus or o_type)
-        return '/'.join(parts) if parts else NOT_FOUND
-    except Exception as e:
-        print(f"Warning: Could not parse Kaptive VP output for {sample_id}: {e}", file=sys.stderr)
-        return None
+    parts = []
+    for path in paths:
+        locus, ktype = _parse_kaptive_txt(path)
+        if locus or ktype:
+            parts.append(f"{locus}({ktype})" if locus and ktype else locus or ktype)
+    return '/'.join(parts) or NOT_FOUND
 
 
 def get_pseudomonas_serotype(sample_id):
@@ -463,8 +442,8 @@ HEADER_STANDARD = [
     'annotated_cds',
 ]
 
-HEADER_AMR = ['sampleID', 'carbapenemase_family', 'amr_target',
-              'amr_genes', 'amr_subclass']
+HEADER_AMR = ['sampleID', 'carbapenemase_target',
+              'amr_genes', 'amr_point_mutations', 'amr_subclass']
 
 # MultiQC custom-content emitters
 
@@ -472,8 +451,8 @@ MQC_SPECIES_HEADER = ['Sample', 'skani_species', 'skani_ani', 'skani_align_fract
                       'species_id_qc', 'contamination_flag', 'assembly_qc']
 MQC_TYPING_HEADER  = ['Sample', 'mlst_scheme', 'mlst_st', 'serotype']
 
-MQC_AMR_HEADER     = ['Sample', 'carbapenemase_family', 'amr_target',
-                      'amr_gene_count', 'amr_genes', 'amr_subclass']
+MQC_AMR_HEADER     = ['Sample', 'carbapenemase_target',
+                      'amr_gene_count', 'amr_genes', 'amr_point_mutations', 'amr_subclass']
 
 
 def std_cols(mqc_header):
@@ -538,12 +517,12 @@ def emit_sanibel_mqc_tables(rows_std):
 
 def amr_row(sid, amr):
     if amr is None:
-        return [sid, NO_DATA, NO_DATA, NO_DATA, NO_DATA]
-    genes = amr['genes']
-    if not genes:
-        return [sid, 'None', 'None', 'None', 'None']
-    return [sid, carbapenemase_family(genes), amr_target_genes(genes),
-            ', '.join(genes), ', '.join(amr['subclasses']) or 'None']
+        return [sid] + [NO_DATA] * (len(HEADER_AMR) - 1)
+    genes, mutations = amr['genes'], amr['mutations']
+    return [sid, carbapenemase_target_genes(genes),
+            ', '.join(genes) or 'None',
+            NO_DATA if mutations is None else ', '.join(mutations) or 'None',
+            ', '.join(amr['subclasses']) or 'None']
 
 
 def emit_sanibel_amr_mqc_table(amr_by_sample):
@@ -552,17 +531,17 @@ def emit_sanibel_amr_mqc_table(amr_by_sample):
     rows = []
     for sid, amr in amr_by_sample.items():
         row = amr_row(sid, amr)
-        rows.append(row[:3] + [NO_DATA if amr is None else len(amr['genes'])] + row[3:])
+        rows.append(row[:2] + [NO_DATA if amr is None else len(amr['genes'])] + row[2:])
     _write_mqc(
         'sanibel_amr_mqc.tsv',
         _mqc_preamble(
             'sanibel_amr', 'Antimicrobial Resistance',
-            'Acquired AMR determinants from AMRFinderPlus. Stress and virulence '
-            'elements are excluded.',
+            'Acquired AMR genes and, for species AMRFinderPlus supports, point mutations. '
+            'Stress and virulence elements are excluded.',
             pconfig={'id': 'sanibel_amr_table', 'col1_header': 'Sample',
                      'no_violin': True},
         ),
-        MQC_AMR_HEADER, [0, 1, 2, 3, 4, 5], rows,
+        MQC_AMR_HEADER, list(range(len(MQC_AMR_HEADER))), rows,
     )
 
 
@@ -582,9 +561,11 @@ def main():
         if not os.path.isfile(f'{sid}_assembly_stats.txt'):
             rows_std.append([sid, NO_DATA, NO_DATA, 'FAIL: no assembly']
                             + [NO_DATA] * (len(HEADER_STANDARD) - 4))
+            amr_by_sample[sid] = None
             continue
 
-        amr_by_sample[sid] = parse_amrfinder(f'{sid}_amrfinderplus_report.tsv')
+        amr_by_sample[sid] = parse_amrfinder(f'{sid}_amrfinderplus_report.tsv',
+                                             f'{sid}_amrfinder_organism.txt')
 
         asm  = parse_assembly_stats(f'{sid}_assembly_stats.txt')
         rm   = parse_read_metrics(f'{sid}_readMetrics.txt')
@@ -602,16 +583,10 @@ def main():
         skani_align_val  = sk['align_fraction']
         skani_ID_ref_val = sk['reference']
 
-        skani_genus  = genus_of(skani_ID_val) if skani_ID_val not in (NO_DATA, 'NO ID', 'Inconclusive', '', None) else None
+        skani_genus  = genus_of(skani_ID_val) if skani_ID_val not in (NO_DATA, 'Inconclusive') else None
 
         blast16s_path   = f'{sid}_16s_blast.tsv'
         blast16s_result = parse_blast16s_result(blast16s_path)
-
-        if skani_genus and os.path.isfile(blast16s_path):
-            contamination_flag = detect_contamination(
-                extract_contam_candidates(blast16s_path), skani_genus)
-        else:
-            contamination_flag = 'Not screened'
 
         scheme = mlst['scheme']
 
@@ -631,8 +606,8 @@ def main():
                 lambda: get_salmonella_serotype(sid),
                 lambda: get_gas_serotype(sid),
                 lambda: get_pneumococcal_serotype(sid),
-                lambda: get_acinetobacter_serotype(sid),
-                lambda: get_vibrio_serotype(sid),
+                lambda: get_kaptive_serotype(sid, 'ab', 'oc'),
+                lambda: get_kaptive_serotype(sid, 'vp', 'o'),
                 lambda: get_pseudomonas_serotype(sid),
                 lambda: get_listeria_serotype(sid),
             ]:
@@ -645,7 +620,15 @@ def main():
         in_complex = skani_ID_val == 'Escherichia_coli' or skani_genus == 'Shigella'
         if species_id_qc == 'PASS' and in_complex and not resolved:
             species_id_qc = 'REVIEW (E. coli/Shigella unresolved)'
-        contaminated = contamination_flag not in ('None', 'Not screened', NO_DATA)
+
+        if not os.path.isfile(blast16s_path):
+            contamination_flag = NO_DATA
+        elif not skani_genus or not (species_id_qc == 'PASS' or species_id_qc.startswith('REVIEW')):
+            contamination_flag = 'Species not confirmed'
+        else:
+            contamination_flag = detect_contamination(
+                extract_contam_candidates(blast16s_path), skani_genus)
+        contaminated = contamination_flag.startswith('Possible contamination')
         assembly_qc = compute_assembly_qc(
             rm['coverage'], asm['num_contigs'], asm['n50'],
             QC_MIN_COVERAGE, QC_WARN_CONTIGS, QC_FAIL_CONTIGS, QC_MIN_N50, contaminated)

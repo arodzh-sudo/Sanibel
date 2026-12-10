@@ -23,7 +23,7 @@ process mlst {
     fi
 
     if [[ '${genus}' == "Unknown" || "\$allowed" == "none" ]]; then
-        awk -F'\\t' -v OFS='\\t' '{ print \$1, "-", "-" }' auto.tsv > ${prefix}.mlst
+        awk -F'\\t' -v OFS='\\t' '{ print \$1, "not_run", "not_run" }' auto.tsv > ${prefix}.mlst
     elif [[ -z "\$allowed" ]]; then
         mv auto.tsv ${prefix}.mlst
     elif [[ ",\$allowed," == *",\$scheme,"* ]]; then

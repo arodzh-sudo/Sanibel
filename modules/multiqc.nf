@@ -19,6 +19,8 @@ process multiqc_global {
 
     input:
         val  version
+        val  kraken_db_name
+        val  blast16s_db_date
         path multiqc_config, stageAs: 'multiqc_config.template.yaml'
         path custom_logo
         path custom_css
@@ -52,6 +54,8 @@ process multiqc_global {
       grep -hoE "staphb/[^']+" ${nf_config} \\
         | sed -E 's#staphb/([^:]+):(.+)#\\1\\t\\2#' \\
         | sort -u
+      printf 'Kraken2 database\\t%s\\n' '${kraken_db_name}'
+      printf 'NCBI 16S rRNA database\\t%s\\n' '${blast16s_db_date}'
     } > sanibel_versions_mqc.tsv
 
     sed 's/@SANIBEL_VERSION@/${version}/' ${multiqc_config} > multiqc_config.yaml

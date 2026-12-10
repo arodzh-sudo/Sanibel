@@ -6,6 +6,12 @@ Klebsiella_variicola	klebsiella
 Klebsiella_quasivariicola	klebsiella
 Klebsiella_africana	klebsiella
 Klebsiella_oxytoca	koxytoca
+Klebsiella_michiganensis	koxytoca
+Klebsiella_grimontii	koxytoca
+Klebsiella_pasteurii	koxytoca
+Klebsiella_huaxiensis	koxytoca
+Klebsiella_spallanzanii	koxytoca
+Klebsiella_aerogenes	kaerogenes
 Klebsiella	none
 Enterobacter	ecloacae
 Citrobacter	cfreundii

@@ -67,11 +67,15 @@ def main():
         print(f"resolve_ec_shigella: ShigaTyper prediction '{prediction}' is not usable, "
               f'keeping {rows[0]}', file=sys.stderr)
     else:
-        pick = next((sp for sp in rows if sp == named_species), None) \
-            or next((sp for sp in rows if genus_of(sp) == genus), None)
+        target = named_species or genus
+        if named_species:
+            pick = next((sp for sp in rows if sp == named_species), None)
+        else:
+            pick = next((sp for sp in rows if genus_of(sp) == genus), None)
         if pick is None:
-            print(f'resolve_ec_shigella: ShigaTyper says {genus} but no {genus} reference '
-                  f'clears {SKANI_MIN_ANI}/{SKANI_MIN_AF}, keeping {rows[0]}', file=sys.stderr)
+            print(f'resolve_ec_shigella: ShigaTyper says {target} but no {target} reference '
+                  f'clears {SKANI_MIN_ANI}/{SKANI_MIN_AF}, keeping {rows[0]} unresolved',
+                  file=sys.stderr)
         else:
             resolved = pick
             if pick != rows[0]:

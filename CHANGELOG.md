@@ -16,13 +16,15 @@ Candidate pool plus skani ANI replaces the Kraken2/Mash agreement heuristic.
 
 - `modules/blast_16s.nf`: NCBI `16S_ribosomal_RNA` megablast per assembly, `perc_identity` 97.
 - 16S ID (vote, candidate pool, summary): hits count at 400 bp and 98.7% identity, full-length (1400 bp+) hits rank first, then identity, then bitscore; genus only, tied genera joined (`Escherichia/Shigella sp.`). Contamination keeps 99% over 1400 bp.
-- `bin/build_candidate_pool.py`: ranked pool, each tool's top 3 seeded, capped at 15; Kraken2 needs 10+ clade reads.
-- `modules/candidate_references.nf`: 5 RefSeq genomes per candidate plus the Mash sketch representative.
+- `bin/build_candidate_pool.py`: ranked pool, each tool's top 3 seeded, capped at 15; Kraken2 needs 10+ clade reads. Names with no species epithet (`Genus sp.`, genus-only Mash references) are left out.
+- `modules/candidate_references.nf`: 5 RefSeq genomes per candidate plus the Mash sketch representative. A failed taxon lookup still tries the Mash representative and the NCBI reference genome; a candidate counts as failed only when none of them downloads.
+- `nextflow.config`: `candidate_references` retries twice, then skips the sample instead of ending the run. The sample is reported with `species_id_qc` `No data`.
 - `modules/skani.nf`: species call requires ANI >= 95 and alignment fraction >= 50.
 - `sanibel.nf`: no confident skani call sets `meta.species` to `Unknown` and withholds species-specific typing.
 - `bin/summary_report.py`: `skani_species` is skani's best reference; `blast_16s_tophit` is the unanchored 16S top hit, the same one in the `candidate_species.txt` evidence.
 - `bin/sanibel_taxonomy.py` (new): shared synonymous-genus table and contig-overlap contamination logic.
 - Contamination reported once in `sum_report.txt`, against the skani genus; `SYNONYMOUS_PAIRS` suppresses 16S-indistinguishable pairs.
+- `contamination_flag` flags any contig whose full-length 16S (≥1400 bp, ≥99% identity) belongs to a foreign genus, a single contig included. Samples that could not be checked state why: `No full-length 16S assembled`, or `Species not confirmed` when `species_id_qc` is `NO ID` or `No data`. `No data` means the 16S BLAST output is missing. Only `Possible contamination` fails `assembly_qc`.
 - `candidate_species.txt`: 2-of-3 vote review record; does not feed the summary report.
 - `nextflow.config`: Mash pinned to `staphb/mash:2.3-RefSeqProkv235` (2026 RefSeq sketch).
 - `modules/mash.nf`: top 50 distances, artifact renamed `*_mash_distances.tab`.
@@ -31,18 +33,20 @@ Candidate pool plus skani ANI replaces the Kraken2/Mash agreement heuristic.
 ANI cannot separate the complex, so ShigaTyper picks the genus and skani names the species.
 
 - `sanibel.nf`: `inComplex` selects `Escherichia_coli` or genus `Shigella`; both `shigatyper` and `serotypefinder` run on every selected sample.
-- `bin/resolve_ec_shigella.py` (new): ShigaTyper's prediction sets the genus, then the highest-ANI skani row matching the named species, or failing that the resolved genus, sets the species.
+- `bin/resolve_ec_shigella.py` (new): ShigaTyper's prediction sets the genus, then the highest-ANI skani row passing 95/50 sets the species: the named species when ShigaTyper gives one, otherwise any species in the resolved genus. When no such row passes, the sample is left unresolved and `species_id_qc` reads `REVIEW (E. coli/Shigella unresolved)`.
+- `bin/build_candidate_pool.py`: a pool holding *E. coli* or any *Shigella* gets every missing complex member (*E. coli*, *S. sonnei*, *S. flexneri*, *S. boydii*, *S. dysenteriae*) added past the 15 cap, so the species ShigaTyper names has its own skani ANI. Up to 4 extra candidates (about 24 genomes) per such sample.
 - `bin/summary_report.py`: `skani_species`, `skani_ani`, `skani_align_fraction` and `skani_reference` all describe the resolved row; the resolved genus orders the two serotype parsers.
 - Unrecognized or missing ShigaTyper predictions leave the skani call untouched.
 
 ### Report columns
 - New: `blast_16s_tophit`, `blast_16s_pident`, `skani_species`, `skani_ani`, `skani_align_fraction`, `skani_reference`, `contamination_flag`.
 - The skani columns follow the three QC columns, ahead of the Mash, Kraken2 and 16S evidence.
-- `species_id_qc` (col 2): `PASS` / `REVIEW (borderline ANI)` / `NO ID (ANI < 95%)`.
+- `species_id_qc` (col 2): `PASS` / `REVIEW (borderline ANI)` / `REVIEW (E. coli/Shigella unresolved)` / `NO ID (ANI < 95%)` / `NO ID (align fraction < 50%)`, or `No data` when skani did not run.
 - `assembly_qc` (col 4): `PASS` / `Warning:` / `FAIL:` from coverage, contigs, N50 and contamination. A FAIL lists every failing reason, such as `FAIL: coverage <40x; contamination`.
+- `mlst_scheme` and `mlst_st` read `No data` when MLST is turned off for the species (`none` in `assets/mlst_schemes.tsv`) or the species is `Unknown`; `Not detected` is kept for a scheme that ran and found no match.
+- `assets/mlst_schemes.tsv`: *K. aerogenes* uses `kaerogenes`; *K. michiganensis*, *K. grimontii*, *K. pasteurii*, *K. huaxiensis* and *K. spallanzanii* use `koxytoca` with *K. oxytoca*.
 - A sample that did not assemble still gets a `sum_report.txt` row: `assembly_qc` is `FAIL: no assembly` and every other cell is `No data`.
 - Kraken2 columns renamed `kraken2_species` / `kraken2_percent`; output moved to `<sample>/kraken2/`.
-- AMR columns renamed `amr_gene_symbol` / `amr_subclass`.
 - QC thresholds are hardcoded constants, not `nextflow.config` params.
 - Multi-value cells use `;` as the separator in both text reports; no cell contains a comma. Affects `serotype` for Salmonella, Legionella and Listeria, and the AMR gene and subclass lists. The interactive report keeps comma-separated lists.
 - Both text reports are written as UTF-16LE with a BOM and CRLF line endings, so Excel splits columns on open and keeps non-ASCII values such as `OL2α.1`. Read them on the command line with `iconv -f UTF-16 -t UTF-8`, or in pandas with `encoding='utf-16'`.
@@ -50,11 +54,12 @@ ANI cannot separate the complex, so ShigaTyper picks the genus and skani names t
 ### AMR report
 AMR results live in their own file rather than as trailing columns of the standard report.
 
-- `amr_report.txt` (new): `sampleID`, `carbapenemase_family`, `amr_target`, `amr_genes`, `amr_subclass`. Samples with no detected genes have `None` in every column.
-- `amr_target` lists the matched gene symbols, such as `blaKPC-3, blaNDM-1`, or `None`. Targets are VIM, KPC, IMP, OXA-48 and NDM; OXA-48 matches `blaOXA-48` alone, not other OXA family genes.
-- `carbapenemase_family` holds the broad labels for the same hits, such as `KPC, NDM`, and carries the conditional formatting in the interactive report.
+- `amr_report.txt` (new): `sampleID`, `carbapenemase_target`, `amr_genes`, `amr_point_mutations`, `amr_subclass`. Samples with no detected genes or mutations have `None` in those columns. Samples that did not assemble have `No data` in every column.
+- `modules/amrfinder.nf`: runs after species ID and passes `-O` when `assets/amrfinder_organisms.tsv` maps the species (or its genus) to an AMRFinderPlus organism. Shigella runs as `Escherichia`, the *K. pneumoniae* and *K. oxytoca* species complexes as `Klebsiella_pneumoniae` and `Klebsiella_oxytoca`, and only *C. jejuni*/*C. coli* as `Campylobacter`. Other species run without `-O`.
+- `amr_point_mutations` lists point mutations (AMRFinderPlus `POINT` subtypes) apart from `amr_genes`. It reads `No data` when the species has no AMRFinderPlus organism, because mutations were not screened.
+- `carbapenemase_target` lists the matched carbapenemase gene symbols, such as `blaKPC-3, blaNDM-1`, or `None`. Targets are VIM, KPC, IMP, NDM and the OXA-48 family carbapenemases. The OXA-48 family list is fixed to AMRFinderPlus database `2026-03-24.1`: the 28 alleles with subclass `CARBAPENEM`, the family-level hit `blaOXA-48_fam` (an unnamed or partial OXA-48 family gene), and OXA-1038 and OXA-1039, which NCBI names carbapenem-hydrolyzing but classes as `CEPHALOSPORIN`. Extended-spectrum members such as OXA-163, OXA-247 and OXA-405 are not targets. Rebuild the list from `ReferenceGeneHierarchy.txt` when the AMRFinderPlus image changes. Any target gene turns the cell red in the interactive report.
 - `sum_report.txt` drops the AMR columns, leaving 29 columns.
-- The interactive report's AMR table uses the same column order with `amr_gene_count` between `amr_target` and `amr_genes`.
+- The interactive report's AMR table uses the same column order with `amr_gene_count` between `carbapenemase_target` and `amr_genes`.
 - `modules/summary_report.nf`: publish pattern widened to `*report.txt`.
 
 ### Interactive report
@@ -69,16 +74,19 @@ General Statistics reports raw and clean read metrics side by side.
 ### Reliability
 - `summary_report` takes the serotyper results as staged inputs. It no longer reads them from the output directory, which Nextflow publishes asynchronously.
 - `sanibel.nf`: an input directory with no FASTQ pairs stops the run with an error.
+- `sanibel.nf`: two FASTQ pairs that resolve to the same sample ID, such as lanes `L001` and `L002` of one sample, stop the run before any task starts, with an error listing the files. Illumina names without a lane (`SAMPLE_S1_R1_001.fastq.gz`) now drop the `_S1` suffix too; simplified names are left unchanged.
 - `nextflow.config`: container names drop the `docker://` prefix, which the Docker engine does not accept; Apptainer and Singularity add it themselves. The `emm_typing` bind mount moved into the `apptainer`, `singularity` and `docker` profiles.
 - `nextflow.config`: `unicycler` uses `errorStrategy = 'ignore'`, so a sample that cannot be assembled is reported as `FAIL: no assembly` instead of ending the run.
 - `modules/unicycler.nf`: an assembly with no contigs fails the task rather than passing an empty FASTA to QUAST.
 - `sanibel.nf`: a sample whose QUAST report carries no usable assembly length skips downstream analysis with a warning, keeping `readssum` from dividing by a zero genome size, and is reported as `FAIL: no assembly`.
-- `sanibel.nf`: the run summary warns with the count of `FAIL: no assembly` samples.
+- `sanibel.nf`: the run summary warns with the count of `FAIL: no assembly` samples, and with the count of assembled samples whose `species_id_qc` is `No data` because species ID did not complete.
 - `nextflow.config`: `manifest.version` holds the release version. The startup banner prints it and the interactive report header reads it at run time.
 
 ### Output
 - `modules/candidate_references.nf`: reference genomes no longer published; accession manifest published instead.
 - `modules/skani.nf`: publishes only `_skani.tsv`.
+- `modules/plasmidfinder.nf`: PlasmidFinder writes into `plasmidfinder_out/`, which is published whole to `<id>/plasmidfinder/`. Results are not read into any report.
+- `modules/blast_16s.nf`: the 16S database download writes `VERSION` (download date, then `blastdbcmd -info`). The interactive report's Software Versions table lists the Kraken2 database name and the 16S download date; a database downloaded before this change reads `not recorded`.
 - Trimmomatic and adapter-trimmed reads are not published; `bbtools/` keeps the clean reads and both stats files.
 - Serotyper results are named per sample: `<id>_legsta.txt`, `<id>_lissero.txt`, `<id>_shigatyper.txt` and `<id>_emm_typing.txt` replace `legsta_output.txt`, `lissero_output.txt`, `shigatyper_output.txt` and `groupAstrep_result.txt`. SerotypeFinder, SeroBA, SeqSero2 and Kleborate also publish a `<id>_<tool>` copy of the file the report reads.
 - `modules/readssum.nf`: read metrics come from `seqkit stats` instead of lyveset, without writing a shuffled copy of the reads. `avg_read_qual` is SeqKit's `AvgQual`, the mean error probability converted back to a Phred score, so it reads lower than the old arithmetic mean.
@@ -96,6 +104,8 @@ General Statistics reports raw and clean read metrics side by side.
 - `nextflow.config`: process-level `cpus` / `memory` defaults.
 - `bin/sanibel_taxonomy.py`: `read_skani_rows()` and the skani ANI / align fraction cutoffs, shared by `resolve_ec_shigella.py` and `summary_report.py`.
 - `bin/summary_report.py`: one `amr_row()` builds the AMR rows for `amr_report.txt` and the interactive report.
+- `bin/summary_report.py`: one `get_kaptive_serotype()` parses both the *A. baumannii* and the *V. parahaemolyticus* Kaptive results.
+- `modules/bbtools.nf`: the adapter and PhiX stats outputs drop their unused `emit` names; both files are still published.
 - `sanibel.nf`: dropped the deprecated `nextflow.enable.dsl` flag.
 
 ### Removed

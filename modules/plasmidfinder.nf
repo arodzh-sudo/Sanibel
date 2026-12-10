@@ -5,10 +5,11 @@ process plasmidfinder {
     input:
         tuple val(meta), path(reads)
     output:
-        path("results_*.json")
+        path("plasmidfinder_out/")
 
     script:
     """
-    python -m plasmidfinder -i ${reads[0]} ${reads[1]} -o ./
+    mkdir -p plasmidfinder_out
+    python -m plasmidfinder -i ${reads[0]} ${reads[1]} -o plasmidfinder_out
     """
 }
