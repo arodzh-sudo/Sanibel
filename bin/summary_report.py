@@ -79,13 +79,19 @@ def parse_mlst(filepath):
                 scheme = out[1]
                 st     = out[2]
                 if scheme == 'not_run':
-                    return {'scheme': NO_DATA, 'st': NO_DATA}
+                    return {'scheme': NO_DATA, 'st': NO_DATA, 'cc': NO_DATA}
                 if scheme in ('-', '') :
                     scheme = NOT_FOUND
                 if st in ('-', ''):
                     st = NOT_FOUND
             break
-    return {'scheme': scheme, 'st': st}
+    cc = _read_text(filepath.replace('.mlst', '_mlst_cc.txt')) or NO_DATA
+    return {'scheme': scheme, 'st': st, 'cc': cc}
+
+
+def format_clonal_complex(cc):
+    m = re.fullmatch(r'ST-([\d/]+) complex', cc)
+    return f"CC{m.group(1)}" if m else cc
 
 
 def parse_kraken_report(filepath):
@@ -615,6 +621,9 @@ def main():
                 if result is not None:
                     serotype = result
                     break
+
+        if mlst['cc'] not in (NO_DATA, 'Not applicable', 'Not assigned'):
+            serotype = f"{serotype} ({format_clonal_complex(mlst['cc'])})"
 
         species_id_qc = compute_id_qc(sk, SKANI_MIN_ANI, SKANI_MIN_AF, SP_REVIEW_ANI)
         in_complex = skani_ID_val == 'Escherichia_coli' or skani_genus == 'Shigella'

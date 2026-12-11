@@ -174,16 +174,15 @@ summary report and drives no downstream module.
 
 Contamination is reported once, in `sum_report.txt` and is computed by
 [`summary_report`](../bin/summary_report.py), not by the vote.
-[`detect_contamination`](../bin/sanibel_taxonomy.py#L190-L196) keeps the best 16S hit per
+[`detect_contamination`](../bin/sanibel_taxonomy.py#L190-L194) keeps the best 16S hit per
 contig, each clearing [**99% identity over 1400 bp**](../bin/sanibel_taxonomy.py#L12-L13), and
 flags the sample when any of those contigs carries a genus other than the skani-confirmed
 genus. Genus pairs registered as synonyms are suppressed.
 
 | `contamination_flag` | Meaning |
 | -------------------- | ------- |
-| `None` | full-length 16S checked, no foreign genus |
+| `None` | no contig carries a full-length 16S of a foreign genus |
 | `Possible contamination: <genus> detected on contig <id>` | a full-length 16S of a foreign genus; fails `assembly_qc` |
-| `No full-length 16S assembled` | no contig carries a qualifying 16S hit, so there is nothing to compare |
 | `Species not confirmed` | `species_id_qc` is neither `PASS` nor `REVIEW`, so there is no genus to compare against |
 | `No data` | the 16S BLAST output is missing |
 

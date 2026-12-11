@@ -130,7 +130,6 @@ table_cond_formatting_rules:
       - s_eq: "None"
     warn:
       - s_contains: "Possible contamination"
-      - s_eq: "No full-length 16S assembled"
       - s_eq: "Species not confirmed"
       - s_eq: "No data"
 

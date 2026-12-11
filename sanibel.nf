@@ -268,7 +268,7 @@ workflow {
         ch_stats.map { _meta, stats -> stats }.collect().ifEmpty([]),
         ch_readssum.out.map         { _meta, rm   -> rm   }.collect().ifEmpty([]),
         ch_prokka.cds_txt.map       { _meta, ptxt -> ptxt }.collect().ifEmpty([]),
-        ch_mlst.out.map             { _meta, mlst_file -> mlst_file }.collect().ifEmpty([]),
+        ch_mlst.out.mix(ch_mlst.cc).map { _meta, mlst_file -> mlst_file }.collect().ifEmpty([]),
         ch_kraken_enriched.map      { _meta, kr   -> kr   }.collect().ifEmpty([]),
         ch_pmga.out.map             { _meta, pmga_file -> pmga_file }.collect().ifEmpty([]),
         ch_skani.result.map         { _meta, f -> f }.collect().ifEmpty([]),

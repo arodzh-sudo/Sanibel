@@ -188,8 +188,6 @@ def extract_contam_candidates(blast16s_tsv_path):
 
 
 def detect_contamination(contam_candidates, self_genus):
-    if not contam_candidates:
-        return 'No full-length 16S assembled'
     for qseqid, genus in contam_candidates.items():
         if genus.lower() != self_genus.lower() and not are_synonymous(genus, self_genus):
             return f"Possible contamination: {genus} detected on contig {qseqid}"

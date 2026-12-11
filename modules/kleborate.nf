@@ -5,7 +5,6 @@ process kleborate {
     input:
         tuple val(meta), path(assembly)
     output:
-        path("kleborate_out/*_output.txt")
         tuple val(meta), path("${meta.id}_kleborate_*_output.txt"), emit: result
 
     script:

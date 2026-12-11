@@ -22,9 +22,9 @@ Candidate pool plus skani ANI replaces the Kraken2/Mash agreement heuristic.
 - `modules/skani.nf`: species call requires ANI >= 95 and alignment fraction >= 50.
 - `sanibel.nf`: no confident skani call sets `meta.species` to `Unknown` and withholds species-specific typing.
 - `bin/summary_report.py`: `skani_species` is skani's best reference; `blast_16s_tophit` is the unanchored 16S top hit, the same one in the `candidate_species.txt` evidence.
-- `bin/sanibel_taxonomy.py` (new): shared synonymous-genus table and contig-overlap contamination logic.
+- `bin/sanibel_taxonomy.py` (new): shared synonymous-genus table and 16S contamination logic.
 - Contamination reported once in `sum_report.txt`, against the skani genus; `SYNONYMOUS_PAIRS` suppresses 16S-indistinguishable pairs.
-- `contamination_flag` flags any contig whose full-length 16S (≥1400 bp, ≥99% identity) belongs to a foreign genus, a single contig included. Samples that could not be checked state why: `No full-length 16S assembled`, or `Species not confirmed` when `species_id_qc` is `NO ID` or `No data`. `No data` means the 16S BLAST output is missing. Only `Possible contamination` fails `assembly_qc`.
+- `contamination_flag` flags any contig whose full-length 16S (≥1400 bp, ≥99% identity) belongs to a foreign genus, a single contig included. It reads `Species not confirmed` when `species_id_qc` is `NO ID` or `No data`. `No data` means the 16S BLAST output is missing. Only `Possible contamination` fails `assembly_qc`.
 - `candidate_species.txt`: 2-of-3 vote review record; does not feed the summary report.
 - `nextflow.config`: Mash pinned to `staphb/mash:2.3-RefSeqProkv235` (2026 RefSeq sketch).
 - `modules/mash.nf`: top 50 distances, artifact renamed `*_mash_distances.tab`.
@@ -45,6 +45,7 @@ ANI cannot separate the complex, so ShigaTyper picks the genus and skani names t
 - `assembly_qc` (col 4): `PASS` / `Warning:` / `FAIL:` from coverage, contigs, N50 and contamination. A FAIL lists every failing reason, such as `FAIL: coverage <40x; contamination`.
 - `mlst_scheme` and `mlst_st` read `No data` when MLST is turned off for the species (`none` in `assets/mlst_schemes.tsv`) or the species is `Unknown`; `Not detected` is kept for a scheme that ran and found no match.
 - `assets/mlst_schemes.tsv`: *K. aerogenes* uses `kaerogenes`; *K. michiganensis*, *K. grimontii*, *K. pasteurii*, *K. huaxiensis* and *K. spallanzanii* use `koxytoca` with *K. oxytoca*.
+- `serotype` carries the clonal complex in parentheses for schemes whose PubMLST profile table has a `clonal_complex` column, currently `neisseria` and `hinfluenzae`: `W (CC11)`, `b (CC41/44)`. `ST-11 complex` is shortened to `CC11`; a value in any other shape is printed verbatim. The complex is appended whenever the ST has one, so a sample with no serogroup reads `Not detected (CC11)`.
 - A sample that did not assemble still gets a `sum_report.txt` row: `assembly_qc` is `FAIL: no assembly` and every other cell is `No data`.
 - Kraken2 columns renamed `kraken2_species` / `kraken2_percent`; output moved to `<sample>/kraken2/`.
 - QC thresholds are hardcoded constants, not `nextflow.config` params.
@@ -85,6 +86,7 @@ General Statistics reports raw and clean read metrics side by side.
 ### Output
 - `modules/candidate_references.nf`: reference genomes no longer published; accession manifest published instead.
 - `modules/skani.nf`: publishes only `_skani.tsv`.
+- `modules/kleborate.nf`: publishes only the per-sample `<id>_kleborate_*_output.txt` copies. `kleborate/` previously held each report twice, once under `kleborate_out/` as well.
 - `modules/plasmidfinder.nf`: PlasmidFinder writes into `plasmidfinder_out/`, which is published whole to `<id>/plasmidfinder/`. Results are not read into any report.
 - `modules/blast_16s.nf`: the 16S database download writes `VERSION` (download date, then `blastdbcmd -info`). The interactive report's Software Versions table lists the Kraken2 database name and the 16S download date; a database downloaded before this change reads `not recorded`.
 - Trimmomatic and adapter-trimmed reads are not published; `bbtools/` keeps the clean reads and both stats files.
