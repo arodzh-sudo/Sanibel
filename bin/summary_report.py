@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from sanibel_taxonomy import (
     genus_of, detect_contamination, extract_contam_candidates,
-    blast16s_top_hit, format_16s, read_skani_rows, SKANI_MIN_ANI, SKANI_MIN_AF,
+    read_skani_rows, SKANI_MIN_ANI, SKANI_MIN_AF,
 )
 
 
@@ -141,16 +141,6 @@ def _read_text(path):
             return f.read().strip()
     except OSError:
         return ''
-
-
-def parse_blast16s_result(filepath):
-    if not os.path.isfile(filepath):
-        return {'pident': NO_DATA, 'tophit': NO_DATA}
-    top = blast16s_top_hit(filepath)
-    if not top:
-        return {'pident': NOT_FOUND, 'tophit': NOT_FOUND}
-    genera, pident = top
-    return {'pident': f"{pident:.3f}", 'tophit': format_16s(genera)}
 
 
 OXA48_CARBAPENEMASES = [
@@ -448,7 +438,6 @@ HEADER_STANDARD = [
     'skani_species', 'skani_ani', 'skani_align_fraction', 'skani_reference',
     'mash_species', 'mash_reference', 'mash_distance',
     'kraken2_species', 'kraken2_percent',
-    'blast_16s_tophit', 'blast_16s_pident',
     'serotype', 'mlst_scheme', 'mlst_st',
     'num_clean_reads', 'avg_read_length', 'avg_read_qual', 'est_coverage',
     'num_contigs', 'longest_contig', 'N50', 'L50', 'total_length', 'gc_content',
@@ -598,8 +587,7 @@ def main():
 
         skani_genus  = genus_of(skani_ID_val) if skani_ID_val not in (NO_DATA, 'Inconclusive') else None
 
-        blast16s_path   = f'{sid}_16s_blast.tsv'
-        blast16s_result = parse_blast16s_result(blast16s_path)
+        blast16s_path = f'{sid}_16s_blast.tsv'
 
         scheme = mlst['scheme']
 
@@ -654,7 +642,6 @@ def main():
             skani_ID_val, skani_ANI_val, skani_align_val, skani_ID_ref_val,
             f"{asm['genus']}_{asm['species']}", asm['accession'], asm['mash_distance'],
             kr['species'], kr['percent'],
-            blast16s_result['tophit'], blast16s_result['pident'],
             serotype, scheme, mlst['st'],
             rm['num_reads'], rm['avg_read_len'], rm['avg_qual'], rm['coverage'],
             asm['num_contigs'], asm['longest_contig'], asm['n50'], asm['l50'],

@@ -32,8 +32,8 @@ never a species. [`blast16s_top_hit`](../bin/sanibel_taxonomy.py#L203-L218) rank
 least [**1400 bp**](../bin/sanibel_taxonomy.py#L19) above any shorter hit, then by identity,
 then bitscore. When hits tied at the top name more than one genus, all of them are reported,
 for example `Escherichia/Shigella sp.` The same value fills the `blast16s:` evidence in
-`candidate_species.txt` and the `blast_16s_tophit` column in `sum_report.txt`: `Not detected`
-when no hit qualifies, `No data` when the BLAST output is missing.
+`candidate_species.txt`. The full BLAST table is published to
+`params.output/<sample_id>/blast_16s/` and is not summarized in `sum_report.txt`.
 
 ## Building the candidate pool
 

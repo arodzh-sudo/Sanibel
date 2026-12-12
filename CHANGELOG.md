@@ -21,7 +21,7 @@ Candidate pool plus skani ANI replaces the Kraken2/Mash agreement heuristic.
 - `nextflow.config`: `candidate_references` retries twice, then skips the sample instead of ending the run. The sample is reported with `species_id_qc` `No data`.
 - `modules/skani.nf`: species call requires ANI >= 95 and alignment fraction >= 50.
 - `sanibel.nf`: no confident skani call sets `meta.species` to `Unknown` and withholds species-specific typing.
-- `bin/summary_report.py`: `skani_species` is skani's best reference; `blast_16s_tophit` is the unanchored 16S top hit, the same one in the `candidate_species.txt` evidence.
+- `bin/summary_report.py`: `skani_species` is skani's best reference. The 16S top hit is not a report column; the BLAST table is published to `<sample>/blast_16s/` and the same top hit appears in the `candidate_species.txt` evidence.
 - `bin/sanibel_taxonomy.py` (new): shared synonymous-genus table and 16S contamination logic.
 - Contamination reported once in `sum_report.txt`, against the skani genus; `SYNONYMOUS_PAIRS` suppresses 16S-indistinguishable pairs.
 - `contamination_flag` flags any contig whose full-length 16S (≥1400 bp, ≥99% identity) belongs to a foreign genus, a single contig included. It reads `Species not confirmed` when `species_id_qc` is `NO ID` or `No data`. `No data` means the 16S BLAST output is missing. Only `Possible contamination` fails `assembly_qc`.
@@ -39,8 +39,8 @@ ANI cannot separate the complex, so ShigaTyper picks the genus and skani names t
 - Unrecognized or missing ShigaTyper predictions leave the skani call untouched.
 
 ### Report columns
-- New: `blast_16s_tophit`, `blast_16s_pident`, `skani_species`, `skani_ani`, `skani_align_fraction`, `skani_reference`, `contamination_flag`.
-- The skani columns follow the three QC columns, ahead of the Mash, Kraken2 and 16S evidence.
+- New: `skani_species`, `skani_ani`, `skani_align_fraction`, `skani_reference`, `contamination_flag`.
+- The skani columns follow the three QC columns, ahead of the Mash and Kraken2 evidence.
 - `species_id_qc` (col 2): `PASS` / `REVIEW (borderline ANI)` / `REVIEW (E. coli/Shigella unresolved)` / `NO ID (ANI < 95%)` / `NO ID (align fraction < 50%)`, or `No data` when skani did not run.
 - `assembly_qc` (col 4): `PASS` / `Warning:` / `FAIL:` from coverage, contigs, N50 and contamination. A FAIL lists every failing reason, such as `FAIL: coverage <40x; contamination`.
 - `mlst_scheme` and `mlst_st` read `No data` when MLST is turned off for the species (`none` in `assets/mlst_schemes.tsv`) or the species is `Unknown`; `Not detected` is kept for a scheme that ran and found no match.
