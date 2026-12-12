@@ -45,7 +45,7 @@ ANI cannot separate the complex, so ShigaTyper picks the genus and skani names t
 - `assembly_qc` (col 4): `PASS` / `Warning:` / `FAIL:` from coverage, contigs, N50 and contamination. A FAIL lists every failing reason, such as `FAIL: coverage <40x; contamination`.
 - `mlst_scheme` and `mlst_st` read `No data` when MLST is turned off for the species (`none` in `assets/mlst_schemes.tsv`) or the species is `Unknown`; `Not detected` is kept for a scheme that ran and found no match.
 - `assets/mlst_schemes.tsv`: *K. aerogenes* uses `kaerogenes`; *K. michiganensis*, *K. grimontii*, *K. pasteurii*, *K. huaxiensis* and *K. spallanzanii* use `koxytoca` with *K. oxytoca*.
-- `serotype` carries the clonal complex in parentheses for schemes whose PubMLST profile table has a `clonal_complex` column, currently `neisseria` and `hinfluenzae`: `W (CC11)`, `b (CC41/44)`. `ST-11 complex` is shortened to `CC11`; a value in any other shape is printed verbatim. The complex is appended whenever the ST has one, so a sample with no serogroup reads `Not detected (CC11)`.
+- `serotype` carries the clonal complex in parentheses for *N. meningitidis* only, read from the `clonal_complex` column of the `neisseria` PubMLST profile table: `W (CC11)`, `C (CC11)`. `ST-11 complex` is shortened to `CC11`; a value in any other shape is printed verbatim. The complex is appended whenever the ST has one, so a sample with no serogroup reads `Not detected (CC11)`.
 - A sample that did not assemble still gets a `sum_report.txt` row: `assembly_qc` is `FAIL: no assembly` and every other cell is `No data`.
 - Kraken2 columns renamed `kraken2_species` / `kraken2_percent`; output moved to `<sample>/kraken2/`.
 - QC thresholds are hardcoded constants, not `nextflow.config` params.

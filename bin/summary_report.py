@@ -26,9 +26,16 @@ QC_FAIL_CONTIGS = 500
 QC_MIN_N50      = 15000
 
 
+def _species_key(skani_species):
+    return (skani_species or '').strip().replace(' ', '_').lower()
+
+
 def pmga_serotyped(skani_species):
-    key = (skani_species or '').strip().replace(' ', '_').lower()
-    return key.startswith(('neisseria_meningitidis', 'haemophilus_influenzae'))
+    return _species_key(skani_species).startswith(('neisseria_meningitidis', 'haemophilus_influenzae'))
+
+
+def cc_reported(skani_species):
+    return _species_key(skani_species).startswith('neisseria_meningitidis')
 
 
 def parse_assembly_stats(filepath):
@@ -598,6 +605,8 @@ def main():
 
         if pmga_serotyped(skani_ID_val):
             serotype = parse_pmga_prediction(f'{sid}sta.txt') or NO_DATA
+            if cc_reported(skani_ID_val) and mlst['cc'] not in (NO_DATA, 'Not applicable', 'Not assigned'):
+                serotype = f"{serotype} ({format_clonal_complex(mlst['cc'])})"
         else:
             serotype = NO_DATA
             complex_getters = [
@@ -621,9 +630,6 @@ def main():
                 if result is not None:
                     serotype = result
                     break
-
-        if mlst['cc'] not in (NO_DATA, 'Not applicable', 'Not assigned'):
-            serotype = f"{serotype} ({format_clonal_complex(mlst['cc'])})"
 
         species_id_qc = compute_id_qc(sk, SKANI_MIN_ANI, SKANI_MIN_AF, SP_REVIEW_ANI)
         in_complex = skani_ID_val == 'Escherichia_coli' or skani_genus == 'Shigella'

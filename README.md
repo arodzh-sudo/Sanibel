@@ -171,7 +171,7 @@ Report values use a fixed vocabulary. A value is never blank, and only one of th
 | `No data` | the tool did not run, or its output was missing or unreadable, is not a negative result |
 | `Not detected` | the tool ran and the locus is absent from the assembly |
 
-For *N. meningitidis* and *H. influenzae*, `serotype` ends with the MLST clonal complex in parentheses, such as `W (CC11)`. The complex comes from the `clonal_complex` column of the scheme's PubMLST profile table and is appended whenever the ST has one, so a sample with no serogroup reads `Not detected (CC11)`.
+For *N. meningitidis*, `serotype` ends with the MLST clonal complex in parentheses, such as `W (CC11)`. The complex comes from the `clonal_complex` column of the `neisseria` PubMLST profile table and is appended whenever the ST has one, so a sample with no serogroup reads `Not detected (CC11)`.
 
 `contamination_flag` reads `Species not confirmed` when `species_id_qc` is `NO ID` or `No data`, because there is no genus to compare against. See [docs/species-id.md](docs/species-id.md#contamination-flag).
 
