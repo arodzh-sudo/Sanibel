@@ -2,9 +2,10 @@
 
 Sanibel identifies a sample by whole-genome average nucleotide identity (ANI). Mash, Kraken2 and
 16S BLAST nominate candidate species, Sanibel downloads reference genomes for every
-candidate and skani compares the assembly against all of them. The best reference that
-clears both thresholds (ANI score and alignment) is the identification and it decides which species-specific
-modules run.
+candidate and skani compares the assembly against all of them. The reference skani ranks
+first is the identification and it decides which species-specific modules run.
+The ANI and aligned-fraction thresholds set the confidence reported in `species_id_qc`; they
+do not decide whether typing runs.
 
 The three nominating tools are not competing answers to choose between. Their job is to
 make sure the correct genome ends up in the pool for skani to test. A 2-of-3 vote across
@@ -79,21 +80,23 @@ skani saw.
 ## Confirming by ANI
 
 `skani` ([module](../modules/skani.nf)) runs `skani dist` of the assembly against every
-downloaded reference, sorts by ANI and takes the top hit. That one hit must then clear
-[**95% ANI and 50% aligned fraction**](../modules/skani.nf#L14-L15). If it does not, nothing
-is emitted, even when a lower-ranked reference would have qualified. The species half of the
-surviving reference filename becomes `{id}_skani_species.txt`.
+downloaded reference, sorts by ANI and takes the top hit. The species half of that reference's
+filename becomes `{id}_skani_species.txt`. A second file, `{id}_skani_confirmed.txt`, reads
+`yes` when the hit clears [**95% ANI and 50% aligned fraction**](../modules/skani.nf#L15-L16)
+and `no` when it does not. `skani dist` screens at roughly 80% ANI, so the named species is
+never worse than that. The species file is empty only when no reference survived the screen.
 
 This is the identification for every genus except *Escherichia* and *Shigella*, which get
 one more step below. Everything downstream keys on it.
 
-Back in [`sanibel.nf`](../sanibel.nf#L192-L198), the confirmed species is joined onto each
-sample's metadata (`ch_meta_prov`), defaulting to `Unknown` when skani returned nothing:
+Back in [`sanibel.nf`](../sanibel.nf#L191-L199), both files are joined onto each sample's
+metadata (`ch_meta_prov`), defaulting to `Unknown` when skani returned nothing:
 
 ```groovy
 ch_meta_prov = ch_meta_by_id
-    .join(ch_skani.species.map { meta, f -> [ meta.id, f.text.trim() ] }, remainder: true)
-    .map { id, meta, sp -> [ id, meta + [ species: sp ?: 'Unknown', genus: ... ] ] }
+    .join(ch_skani.species.map   { meta, f -> [ meta.id, f.text.trim() ] }, remainder: true)
+    .join(ch_skani.confirmed.map { meta, f -> [ meta.id, f.text.trim() ] }, remainder: true)
+    .map { id, meta, sp, conf -> [ id, meta + [ species: sp ?: 'Unknown', genus: ..., species_confirmed: ... ] ] }
 ```
 
 Every species-specific module filters on `meta.species` or `meta.genus` from that call:
@@ -137,18 +140,24 @@ reference. The contamination anchor follows the resolved genus.
 
 ## When skani cannot confirm
 
-Two gates use the same 95 / 50 numbers and they do not behave identically:
+A sample that fails the 95 / 50 test still carries skani's top hit as `meta.species`, so MLST,
+serotyping and PMGA run and the report shows whatever they found. The failure is expressed in
+`species_id_qc` and nowhere else. [`compute_id_qc`](../bin/summary_report.py#L199-L213) labels it
+`PASS` at 95% ANI or better, `REVIEW (borderline ANI)` from 94 up to 95, `NO ID (ANI < 95%)`
+below that, and `NO ID (align fraction < 50%)` whenever aligned fraction is under 50, which is
+checked first. A reader seeing a serotype or an ST on a `NO ID` row has the warning two cells
+to the left.
 
-- [`skani.nf`](../modules/skani.nf#L24) applies a hard cut. Below 95% ANI or 50% aligned
-  fraction the species file is empty, `meta.species` becomes `Unknown` and species-specific
-  typing is skipped.
-- [`compute_id_qc`](../bin/summary_report.py#L198-L212) adds a review band when it labels
-  `species_id_qc`: `PASS` at 95% ANI or better, `REVIEW (borderline ANI)` from 94 up to 95,
-  `NO ID (ANI < 95%)` below that, and `NO ID (align fraction < 50%)` whenever aligned fraction
-  is under 50, which is checked first.
+Two things are still withheld from an unconfirmed sample, because both can turn a soft
+uncertainty into a hard assertion:
 
-So a sample at 94.5% ANI reads `REVIEW (borderline ANI)` in the summary but still gets no
-typing, because skani already declined to name it.
+- `contamination_flag` reads `Species not confirmed`. The flag compares 16S genera against
+  `skani_genus`, and a wrong genus would report `Possible contamination`, which fails
+  `assembly_qc`.
+- AMRFinderPlus runs without `-O`. The organism drives the point-mutation screen against that
+  organism's reference alleles, so a wrong organism invents entries in `amr_point_mutations`.
+  `assets/amrfinder_organisms.tsv` is consulted only when `meta.species_confirmed` is true, and
+  the column reads `No data`, meaning mutations were not screened.
 
 For these samples the 2-of-3 vote is the record to review. `aggregate_species_id`
 ([module](../modules/aggregate_species_id.nf),
@@ -198,12 +207,12 @@ flowchart TD
     K --> CP
     B --> CP
     CP --> RR[candidate_references<br/>up to 5 RefSeq genomes each]
-    RR --> SK[skani ANI<br/>95% ANI, 50% AF]
+    RR --> SK[skani ANI<br/>95 / 50 sets species_confirmed]
     SK -->|E. coli / Shigella| EC[shigatyper + serotypefinder<br/>resolve_ec_shigella]
     EC --> TY
-    SK -->|confirmed| TY[species/genus in meta]
+    SK -->|top hit| TY[species/genus in meta]
     TY --> SP[Species-Specific Modules]
-    SK -->|nothing clears| UN[species = Unknown<br/>typing skipped]
+    SK -->|no reference at all| UN[species = Unknown<br/>typing skipped]
 
     M --> AG[aggregate_species_id<br/>2-of-3 vote]
     K --> AG

@@ -20,7 +20,7 @@ Candidate pool plus skani ANI replaces the Kraken2/Mash agreement heuristic.
 - `modules/candidate_references.nf`: 5 RefSeq genomes per candidate plus the Mash sketch representative. A failed taxon lookup still tries the Mash representative and the NCBI reference genome; a candidate counts as failed only when none of them downloads.
 - `nextflow.config`: `candidate_references` retries twice, then skips the sample instead of ending the run. The sample is reported with `species_id_qc` `No data`.
 - `modules/skani.nf`: species call requires ANI >= 95 and alignment fraction >= 50.
-- `sanibel.nf`: no confident skani call sets `meta.species` to `Unknown` and withholds species-specific typing.
+- `modules/skani.nf`: `_skani_species.txt` always carries the top hit, and the new `_skani_confirmed.txt` records whether it cleared 95 / 50. `meta.species` is `Unknown` only when skani returned no reference at all, so a sample that fails the thresholds is still typed and reported; `species_id_qc` is where the failure is expressed.
 - `bin/summary_report.py`: `skani_species` is skani's best reference. The 16S top hit is not a report column; the BLAST table is published to `<sample>/blast_16s/` and the same top hit appears in the `candidate_species.txt` evidence.
 - `bin/sanibel_taxonomy.py` (new): shared synonymous-genus table and 16S contamination logic.
 - Contamination reported once in `sum_report.txt`, against the skani genus; `SYNONYMOUS_PAIRS` suppresses 16S-indistinguishable pairs.
@@ -56,8 +56,8 @@ ANI cannot separate the complex, so ShigaTyper picks the genus and skani names t
 AMR results live in their own file rather than as trailing columns of the standard report.
 
 - `amr_report.txt` (new): `sampleID`, `carbapenemase_target`, `amr_genes`, `amr_point_mutations`, `amr_subclass`. Samples with no detected genes or mutations have `None` in those columns. Samples that did not assemble have `No data` in every column.
-- `modules/amrfinder.nf`: runs after species ID and passes `-O` when `assets/amrfinder_organisms.tsv` maps the species (or its genus) to an AMRFinderPlus organism. Shigella runs as `Escherichia`, the *K. pneumoniae* and *K. oxytoca* species complexes as `Klebsiella_pneumoniae` and `Klebsiella_oxytoca`, and only *C. jejuni*/*C. coli* as `Campylobacter`. Other species run without `-O`.
-- `amr_point_mutations` lists point mutations (AMRFinderPlus `POINT` subtypes) apart from `amr_genes`. It reads `No data` when the species has no AMRFinderPlus organism, because mutations were not screened.
+- `modules/amrfinder.nf`: runs after species ID and passes `-O` when the ID cleared the skani thresholds and `assets/amrfinder_organisms.tsv` maps the species (or its genus) to an AMRFinderPlus organism. An unconfirmed ID runs without `-O`, because the organism drives the point-mutation screen against that organism's reference alleles. Shigella runs as `Escherichia`, the *K. pneumoniae* and *K. oxytoca* species complexes as `Klebsiella_pneumoniae` and `Klebsiella_oxytoca`, and only *C. jejuni*/*C. coli* as `Campylobacter`. Other species run without `-O`.
+- `amr_point_mutations` lists point mutations (AMRFinderPlus `POINT` subtypes) apart from `amr_genes`. It reads `No data` when no `-O` organism was passed, because mutations were not screened.
 - `carbapenemase_target` lists the matched carbapenemase gene symbols, such as `blaKPC-3, blaNDM-1`, or `None`. Targets are VIM, KPC, IMP, NDM and the OXA-48 family carbapenemases. The OXA-48 family list is fixed to AMRFinderPlus database `2026-03-24.1`: the 28 alleles with subclass `CARBAPENEM`, the family-level hit `blaOXA-48_fam` (an unnamed or partial OXA-48 family gene), and OXA-1038 and OXA-1039, which NCBI names carbapenem-hydrolyzing but classes as `CEPHALOSPORIN`. Extended-spectrum members such as OXA-163, OXA-247 and OXA-405 are not targets. Rebuild the list from `ReferenceGeneHierarchy.txt` when the AMRFinderPlus image changes. Any target gene turns the cell red in the interactive report.
 - `sum_report.txt` drops the AMR columns, leaving 29 columns.
 - The interactive report's AMR table uses the same column order with `amr_gene_count` between `carbapenemase_target` and `amr_genes`.
@@ -86,8 +86,9 @@ General Statistics reports raw and clean read metrics side by side.
 ### Output
 - `modules/candidate_references.nf`: reference genomes no longer published; accession manifest published instead.
 - `modules/skani.nf`: publishes only `_skani.tsv`.
+- `modules/mlst.nf` and `modules/amrfinder.nf`: publish only `<id>.mlst` and `<id>_amrfinderplus_report.tsv`. `<id>_mlst_cc.txt` and `<id>_amrfinder_organism.txt` are staged into the summary report without being copied to the output folder.
 - `modules/kleborate.nf`: publishes only the per-sample `<id>_kleborate_*_output.txt` copies. `kleborate/` previously held each report twice, once under `kleborate_out/` as well.
-- `modules/plasmidfinder.nf`: PlasmidFinder writes into `plasmidfinder_out/`, which is published whole to `<id>/plasmidfinder/`. Results are not read into any report.
+- `modules/plasmidfinder.nf`: publishes `<id>_plasmidfinder.json`, the PlasmidFinder result, which the tool writes to the working directory and not to its `-o` directory. `plasmidfinder/` previously held only the KMA intermediates from `-o` and none of the results. Nothing reads it into `sum_report.txt` or `amr_report.txt`.
 - `modules/blast_16s.nf`: the 16S database download writes `VERSION` (download date, then `blastdbcmd -info`). The interactive report's Software Versions table lists the Kraken2 database name and the 16S download date; a database downloaded before this change reads `not recorded`.
 - Trimmomatic and adapter-trimmed reads are not published; `bbtools/` keeps the clean reads and both stats files.
 - Serotyper results are named per sample: `<id>_legsta.txt`, `<id>_lissero.txt`, `<id>_shigatyper.txt` and `<id>_emm_typing.txt` replace `legsta_output.txt`, `lissero_output.txt`, `shigatyper_output.txt` and `groupAstrep_result.txt`. SerotypeFinder, SeroBA, SeqSero2 and Kleborate also publish a `<id>_<tool>` copy of the file the report reads.

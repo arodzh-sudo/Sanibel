@@ -188,13 +188,14 @@ workflow {
             .map  { _id, asm, refs_dir, emeta -> [ emeta, asm, refs_dir ] }
     )
 
-    // skani-confirmed species drives the species-specific analyses
+    // skani's top hit drives the species-specific analyses; species_confirmed records whether it cleared 95/50
     ch_meta_prov = ch_meta_by_id
-        .join(ch_skani.species.map { meta, f -> [ meta.id, f.text.trim() ] }, remainder: true)
-        .map { id, meta, sp ->
+        .join(ch_skani.species.map   { meta, f -> [ meta.id, f.text.trim() ] }, remainder: true)
+        .join(ch_skani.confirmed.map { meta, f -> [ meta.id, f.text.trim() ] }, remainder: true)
+        .map { id, meta, sp, conf ->
             def species = sp ?: 'Unknown'
             def genus   = sp ? sp.tokenize('_')[0] : 'Unknown'
-            [ id, meta + [ species: species, genus: genus ] ]
+            [ id, meta + [ species: species, genus: genus, species_confirmed: conf == 'yes' ] ]
         }
 
     // ANI cannot separate E. coli from Shigella, so ShigaTyper picks the genus for that complex

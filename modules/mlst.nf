@@ -1,6 +1,6 @@
 process mlst {
     tag "${meta.id}"
-    publishDir { "${params.output}/${meta.id}/mlst" }, mode: 'copy'
+    publishDir { "${params.output}/${meta.id}/mlst" }, mode: 'copy', pattern: '*.mlst'
 
     input:
         tuple val(meta), path(assembly)
